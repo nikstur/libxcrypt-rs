@@ -119,7 +119,7 @@ pub fn crypt_gensalt(
             let last_os_error = io::Error::last_os_error();
             let error = match last_os_error.raw_os_error() {
                 Some(22 /* EINVAL */)  => Error::invalid_argument("Invalid prefix, count, or random_bytes"),
-                Some(88 /* ENOSYS */ | 13 /* EACCESS */ | 5 /* EIO */) => Error::RngNotAvailable,
+                Some(38 /* ENOSYS */ | 13 /* EACCESS */ | 5 /* EIO */) => Error::RngNotAvailable,
                 _ => Error::IoError(last_os_error),
             };
             return Err(error);
