@@ -114,16 +114,15 @@ pub fn crypt_gensalt(
             output_len,
         );
 
+        // Since a null pointer is alwasy an error, always return an error.
         if settings_ptr.is_null() {
             let last_os_error = io::Error::last_os_error();
-            if let Some(errno) = last_os_error.raw_os_error() {
-                let error = match errno {
-                    22 /* EINVAL */  => Error::invalid_argument("Invalid prefix, count, or random_bytes"),
-                    88 /* ENOSYS */ | 13 /* EACCESS */ | 5 /* EIO */ => Error::RngNotAvailable,
-                    _ => Error::IoError(last_os_error),
-                };
-                return Err(error);
-            }
+            let error = match last_os_error.raw_os_error() {
+                Some(22 /* EINVAL */)  => Error::invalid_argument("Invalid prefix, count, or random_bytes"),
+                Some(88 /* ENOSYS */ | 13 /* EACCESS */ | 5 /* EIO */) => Error::RngNotAvailable,
+                _ => Error::IoError(last_os_error),
+            };
+            return Err(error);
         }
 
         CStr::from_ptr(settings_ptr)
@@ -202,16 +201,15 @@ pub fn crypt(phrase: &str, setting: &str) -> Result<String, Error> {
             c_size,
         );
 
+        // Since a null pointer is alwasy an error, always return an error.
         if hashed_phrase_ptr.is_null() {
             let last_os_error = io::Error::last_os_error();
-            if let Some(errno) = last_os_error.raw_os_error() {
-                let error = match errno {
-                    22 /* EINVAL */  => Error::invalid_argument("Invalid setting"),
-                    34 /* ERANGE */ => Error::PhraseTooLong,
-                    _ => Error::IoError(last_os_error),
-                };
-                return Err(error);
-            }
+            let error = match last_os_error.raw_os_error() {
+                Some(22 /* EINVAL */) => Error::invalid_argument("Invalid setting"),
+                Some(34 /* ERANGE */) => Error::PhraseTooLong,
+                _ => Error::IoError(last_os_error),
+            };
+            return Err(error);
         }
 
         let hashed_phrase = CStr::from_ptr(hashed_phrase_ptr).to_string_lossy();
