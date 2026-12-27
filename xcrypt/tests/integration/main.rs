@@ -58,3 +58,26 @@ fn crypt_gensalt_random() -> Result<()> {
     assert_ne!(setting_1, setting_2);
     Ok(())
 }
+
+#[test]
+fn crypt_never_returns_failure_token() {
+    for setting in ["$", "", "!!", "*0", "*1", "$6$bad:salt$", "$y$"] {
+        assert!(
+            matches!(
+                crypt("hello", setting),
+                Err(xcrypt::Error::InvalidArgument(_))
+            ),
+            "setting {setting:?} was not rejected"
+        );
+    }
+}
+
+#[test]
+fn crypt_phrase_too_long() {
+    let setting = "$6$saltsaltsaltsalt$";
+    assert!(crypt(&"a".repeat(511), setting).is_ok());
+    assert!(matches!(
+        crypt(&"a".repeat(512), setting),
+        Err(xcrypt::Error::PhraseTooLong)
+    ));
+}

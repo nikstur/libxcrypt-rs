@@ -22,7 +22,7 @@
 
 use std::{
     alloc::{Layout, alloc_zeroed, dealloc, handle_alloc_error},
-    ffi::{CStr, CString, c_char, c_ulong},
+    ffi::{CStr, CString, c_char, c_ulong, c_void},
     fmt, io,
 };
 
@@ -114,16 +114,15 @@ pub fn crypt_gensalt(
             output_len,
         );
 
+        // Since a null pointer is alwasy an error, always return an error.
         if settings_ptr.is_null() {
             let last_os_error = io::Error::last_os_error();
-            if let Some(errno) = last_os_error.raw_os_error() {
-                let error = match errno {
-                    22 /* EINVAL */  => Error::invalid_argument("Invalid prefix, count, or random_bytes"),
-                    88 /* ENOSYS */ | 13 /* EACCESS */ | 5 /* EIO */ => Error::RngNotAvailable,
-                    _ => Error::IoError(last_os_error),
-                };
-                return Err(error);
-            }
+            let error = match last_os_error.raw_os_error() {
+                Some(22 /* EINVAL */)  => Error::invalid_argument("Invalid prefix, count, or random_bytes"),
+                Some(38 /* ENOSYS */ | 13 /* EACCESS */ | 5 /* EIO */) => Error::RngNotAvailable,
+                _ => Error::IoError(last_os_error),
+            };
+            return Err(error);
         }
 
         CStr::from_ptr(settings_ptr)
@@ -132,7 +131,7 @@ pub fn crypt_gensalt(
     Ok(c_settings.to_string_lossy().to_string())
 }
 
-/// The `crypt_data` for `crypt_r()`.
+/// The `crypt_data` for `crypt_rn()`.
 ///
 /// Allocates memory on the heap as `crypt_data` is quite large at 32KiB.
 ///
@@ -157,6 +156,10 @@ impl CryptData {
     fn as_ptr(&self) -> *mut xcrypt_sys::crypt_data {
         self.ptr.cast::<xcrypt_sys::crypt_data>()
     }
+
+    fn size(&self) -> usize {
+        self.layout.size()
+    }
 }
 
 impl Drop for CryptData {
@@ -170,8 +173,8 @@ impl Drop for CryptData {
 /// Irreversibly hash `phrase` for storage in the system password database (shadow(5)) using a
 /// cryptographic hashing method.
 ///
-/// Internally, this calls `crypt_r` so that this function can be safely called from multiple
-/// threads at the same time.
+/// Internally, this calls `crypt_rn` so that this function can be safely called from multiple
+/// threads at the same time and errors are caught consistently.
 pub fn crypt(phrase: &str, setting: &str) -> Result<String, Error> {
     let c_phrase =
         CString::new(phrase).map_err(|_| Error::invalid_argument("Phrase contains NULL byte"))?;
@@ -182,24 +185,41 @@ pub fn crypt(phrase: &str, setting: &str) -> Result<String, Error> {
         // This is dropped when the unsafe block is exited
         let crypt_data = CryptData::new();
 
-        let hashed_phrase_ptr =
-            xcrypt_sys::crypt_r(c_phrase.as_ptr(), c_setting.as_ptr(), crypt_data.as_ptr());
+        let c_size = crypt_data.size().try_into().map_err(|_| {
+            Error::invalid_argument(
+                "crypt_data is too big. This is an interal error that should never occur",
+            )
+        })?;
 
+        // `crypt_rn` is more robust than `crypt_r` because it always returns a null pointer on
+        // failure regardless on how libxcrypt was built. `crypt_r` returns the string "*0" or "*1"
+        // if libxcrypt wasn't built with `--disable-failure-tokens`
+        let hashed_phrase_ptr = xcrypt_sys::crypt_rn(
+            c_phrase.as_ptr(),
+            c_setting.as_ptr(),
+            crypt_data.as_ptr().cast::<c_void>(),
+            c_size,
+        );
+
+        // Since a null pointer is alwasy an error, always return an error.
         if hashed_phrase_ptr.is_null() {
             let last_os_error = io::Error::last_os_error();
-            if let Some(errno) = last_os_error.raw_os_error() {
-                let error = match errno {
-                    22 /* EINVAL */  => Error::invalid_argument("Invalid setting"),
-                    34 /* ERANGE */ => Error::PhraseTooLong,
-                    _ => Error::IoError(last_os_error),
-                };
-                return Err(error);
-            }
+            let error = match last_os_error.raw_os_error() {
+                Some(22 /* EINVAL */) => Error::invalid_argument("Invalid setting"),
+                Some(34 /* ERANGE */) => Error::PhraseTooLong,
+                _ => Error::IoError(last_os_error),
+            };
+            return Err(error);
         }
 
-        CStr::from_ptr(hashed_phrase_ptr)
-            .to_string_lossy()
-            .to_string()
+        let hashed_phrase = CStr::from_ptr(hashed_phrase_ptr).to_string_lossy();
+
+        // A hash never starts with '*', only a failure token does. Never return one as a hash.
+        if hashed_phrase.starts_with('*') {
+            return Err(Error::invalid_argument("Invalid setting"));
+        }
+
+        hashed_phrase.to_string()
     };
     Ok(hashed_phrase)
 }
