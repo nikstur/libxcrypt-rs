@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.0
+
+- Fixed an issue where a failure was not correctly reported on distros other
+  than Nixpkgs.
+
 ## 0.3.2
 
 - Fixed memory allocation of `crypt()`. The internal `crypt_data` is now
