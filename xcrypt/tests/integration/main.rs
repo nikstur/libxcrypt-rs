@@ -1,3 +1,5 @@
+use hegel::{TestCase, generators as gs};
+
 use xcrypt::{crypt, crypt_gensalt};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -80,4 +82,20 @@ fn crypt_phrase_too_long() {
         crypt(&"a".repeat(512), setting),
         Err(xcrypt::Error::PhraseTooLong)
     ));
+}
+
+#[test]
+fn crypt_refuse_null_byte() {
+    let setting = crypt_gensalt(None, 0, None).unwrap();
+    let r = crypt("\0", &setting);
+    assert!(r.is_err());
+}
+
+#[hegel::test]
+fn crypt_arbitrary_string(tc: TestCase) {
+    let setting = crypt_gensalt(None, 0, None).unwrap();
+    // The max number of bytes accepted by libxcrypt is 512 including the final NULL byte.
+    let phrase = tc.draw(gs::text().exclude_characters("\0").max_size(511 / 4));
+    let r = crypt(&phrase, &setting);
+    assert!(r.is_ok());
 }
