@@ -20,6 +20,9 @@
 //! crypt("hello", &setting);
 //! ```
 
+/// Maximum number of bytes of a passphrase.
+const MAX_PASSPHRASE_SIZE: usize = xcrypt_sys::CRYPT_MAX_PASSPHRASE_SIZE as usize;
+
 use std::{
     alloc::{Layout, alloc_zeroed, dealloc, handle_alloc_error},
     ffi::{CStr, CString, c_char, c_ulong, c_void},
@@ -87,6 +90,12 @@ pub fn crypt_gensalt(
         None => std::ptr::null(),
     };
 
+    if random_bytes.is_some_and(<[u8]>::is_empty) {
+        return Err(Error::invalid_argument(
+            "Random bytes cannot be an empty slice",
+        ));
+    }
+
     let rbytes_ptr = match &random_bytes {
         Some(rb) => rb.as_ptr().cast::<c_char>(),
         None => std::ptr::null(),
@@ -114,12 +123,14 @@ pub fn crypt_gensalt(
             output_len,
         );
 
-        // Since a null pointer is alwasy an error, always return an error.
+        // Since a null pointer is always an error, always return an error.
         if settings_ptr.is_null() {
             let last_os_error = io::Error::last_os_error();
             let error = match last_os_error.raw_os_error() {
-                Some(22 /* EINVAL */)  => Error::invalid_argument("Invalid prefix, count, or random_bytes"),
-                Some(38 /* ENOSYS */ | 13 /* EACCESS */ | 5 /* EIO */) => Error::RngNotAvailable,
+                Some(libc::EINVAL | libc::ERANGE) => {
+                    Error::invalid_argument("Invalid prefix, count, or random_bytes")
+                }
+                Some(libc::ENOSYS | libc::EACCES | libc::EIO) => Error::RngNotAvailable,
                 _ => Error::IoError(last_os_error),
             };
             return Err(error);
@@ -205,8 +216,8 @@ pub fn crypt(phrase: &str, setting: &str) -> Result<String, Error> {
         if hashed_phrase_ptr.is_null() {
             let last_os_error = io::Error::last_os_error();
             let error = match last_os_error.raw_os_error() {
-                Some(22 /* EINVAL */) => Error::invalid_argument("Invalid setting"),
-                Some(34 /* ERANGE */) => Error::PhraseTooLong,
+                Some(libc::ERANGE) if phrase.len() >= MAX_PASSPHRASE_SIZE => Error::PhraseTooLong,
+                Some(libc::EINVAL | libc::ERANGE) => Error::invalid_argument("Invalid setting"),
                 _ => Error::IoError(last_os_error),
             };
             return Err(error);

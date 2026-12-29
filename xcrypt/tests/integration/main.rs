@@ -85,6 +85,22 @@ fn crypt_phrase_too_long() {
 }
 
 #[test]
+fn crypt_setting_too_long() {
+    let setting = format!("$y${}", "a".repeat(400));
+    let ret = crypt("a", &setting);
+    println!("{ret:?}");
+    assert!(matches!(ret, Err(xcrypt::Error::InvalidArgument(_))));
+}
+
+#[test]
+fn crypt_gensalt_reject_empty_slice() {
+    assert!(matches!(
+        crypt_gensalt(None, 0, Some(&[])),
+        Err(xcrypt::Error::InvalidArgument(_))
+    ));
+}
+
+#[test]
 fn crypt_refuse_null_byte() {
     let setting = crypt_gensalt(None, 0, None).unwrap();
     let r = crypt("\0", &setting);

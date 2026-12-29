@@ -543,6 +543,7 @@ name = "xcrypt"
 version = "1.0.0"
 dependencies = [
  "hegeltest",
+ "libc",
  "xcrypt-sys",
 ]
 

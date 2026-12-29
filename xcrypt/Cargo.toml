@@ -12,6 +12,7 @@ readme.workspace = true
 
 [dependencies]
 xcrypt-sys = { version = "0.2.0", path = "../xcrypt-sys" }
+libc = "0.2"
 
 [dev-dependencies]
 hegeltest = "0.54.10"
